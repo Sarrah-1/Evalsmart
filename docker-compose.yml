@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      retries: 10
+    networks: [internal]
+
+  identity-service:
+    build: ./services/identity-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/identity_db
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-60}
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+    networks: [internal]
+
+  gateway:
+    build: ./gateway
+    environment:
+      IDENTITY_URI: http://identity-service:8081
+      ASSESSMENT_URI: http://assessment-service:8082
+      SUBMISSION_URI: http://submission-service:8083
+      FEEDBACK_URI: http://feedback-service:8084
+      ALLOWED_ORIGIN: http://localhost:5173
+    ports: ["8080:8080"]
+    depends_on: [identity-service]
+    restart: unless-stopped
+    networks: [internal]
+
+  # TODO Sprint 3 : assessment-service, submission-service, feedback-service
+  # (copier le bloc identity-service en changeant DB_URL et le dossier build)
+
+volumes:
+  pgdata:
+networks:
+  internal:
